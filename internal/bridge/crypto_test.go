@@ -94,7 +94,7 @@ func TestKeyFormat(t *testing.T) {
 }
 
 func TestSafeEntries(t *testing.T) {
-	good := []fileEntry{{Path: "pasta", Dir: true}, {Path: "pasta/a.txt", Size: 3}}
+	good := []fileEntry{{Path: "folder", Dir: true}, {Path: "folder/a.txt", Size: 3}}
 	if !safeEntries(good) {
 		t.Fatal("rejected valid entries")
 	}
