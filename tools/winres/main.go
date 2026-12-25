@@ -19,6 +19,14 @@ const (
 	langEN      = 0x0409
 )
 
+const publisher = "carnaleffigy"
+
+var version = [4]uint16{33, 25, 12, 7}
+
+func versionText() string {
+	return fmt.Sprintf("%d.%d.%d.%d", version[0], version[1], version[2], version[3])
+}
+
 type res struct {
 	typ, id uint32
 	data    []byte
@@ -59,10 +67,10 @@ func versionBlock(key string, value []byte, valueLen uint16, typ uint16, childre
 	return out
 }
 
-func versionInfo(major, minor, patch uint16, strs [][2]string) []byte {
+func versionInfo(version [4]uint16, strs [][2]string) []byte {
 	var fixed bytes.Buffer
-	ms := uint32(major)<<16 | uint32(minor)
-	ls := uint32(patch) << 16
+	ms := uint32(version[0])<<16 | uint32(version[1])
+	ls := uint32(version[2])<<16 | uint32(version[3])
 	for _, v := range []uint32{0xFEEF04BD, 0x00010000, ms, ls, ms, ls, 0x3F, 0, 0x40004, 1, 0, 0, 0} {
 		le32(&fixed, v)
 	}
@@ -106,7 +114,7 @@ func iconResources(ico []byte) ([]res, error) {
 
 const manifest = `<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
-  <assemblyIdentity type="win32" name="Nemesis" version="1.0.0.0" processorArchitecture="*"/>
+  <assemblyIdentity type="win32" name="Nemesis" version="33.25.12.7" processorArchitecture="*"/>
   <description>Nemesis</description>
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v3">
     <security>
@@ -137,15 +145,15 @@ func main() {
 	if err != nil {
 		panic(err)
 	}
-	resources = append(resources, res{rtVersion, 1, versionInfo(1, 0, 0, [][2]string{
-		{"CompanyName", "Nemesis"},
+	resources = append(resources, res{rtVersion, 1, versionInfo(version, [][2]string{
+		{"CompanyName", publisher},
 		{"FileDescription", "Nemesis"},
-		{"FileVersion", "1.0.0"},
+		{"FileVersion", versionText()},
 		{"InternalName", "Nemesis"},
-		{"LegalCopyright", "Nemesis"},
+		{"LegalCopyright", publisher},
 		{"OriginalFilename", "Nemesis.exe"},
 		{"ProductName", "Nemesis"},
-		{"ProductVersion", "1.0.0"},
+		{"ProductVersion", versionText()},
 	})})
 	resources = append(resources, res{rtManifest, 1, []byte(manifest)})
 
