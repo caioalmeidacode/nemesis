@@ -123,6 +123,8 @@ function render(force) {
     if (S.setup && (force || !typing)) renderSetup();
   }
   renderDisplay();
+  const on = S.st.peers.filter(p => p.online).length + 1;
+  $("#hints > span").textContent = `${on} ${on === 1 ? "machine" : "machines"} connected`;
 }
 
 function signature() {
@@ -148,7 +150,7 @@ function renderSwitches() {
 }
 
 function rocker(key, label, on) {
-  return `<button class="rocker ${on ? "on" : ""}" data-opt="${key}" role="switch" aria-checked="${on}"><i></i><span>${label}</span></button>`;
+  return `<button class="rocker ${on ? "on" : ""}" data-opt="${key}" role="switch" aria-checked="${on}"><span>${label}</span><i class="switch"></i></button>`;
 }
 
 function renderDisplay() {
@@ -337,6 +339,7 @@ function select(id) {
 function setOption(key, button) {
   const on = !button.classList.contains("on");
   button.classList.toggle("on", on);
+  button.setAttribute("aria-checked", on);
   act(() => api("POST", "/api/options", { [key]: key === "paused" ? !on : on })).then(r => { if (!r) render(true); });
 }
 
@@ -356,15 +359,18 @@ function bindPanel() {
     toast("Forget removes it from the desk. It comes back if it still has the same key.");
     setTimeout(() => { S.forgetArmed = ""; renderDisplay(); }, 4000);
   };
-  $("#setup-open").onclick = () => showSetup(!S.setup);
+  $("#setup-open").onclick = () => showSetup(true);
+  $("#desk-open").onclick = () => showSetup(false);
+  const keys = [["Ctrl", "Alt", "F1", "F4"], ["Ctrl", "Alt", "P"], ["Ctrl", "Alt", "L"], ["Ctrl", "Alt", "R"]], does = ["Jump to a screen", "Crossing on or off", "Lock all", "Reconnect"];
+  $("#hints").innerHTML = `<span></span>${keys.map((k, i) => `<div>${k.map(x => `<kbd>${x}</kbd>`).join("")}${does[i]}</div>`).join("")}`;
   document.addEventListener("keydown", e => { if (e.key === "Escape" && S.setup) showSetup(false); });
 }
 
 function showSetup(on) {
   S.setup = on;
   $("#setup").hidden = !on;
-  $("#setup-open").classList.toggle("on", on);
-  $("#setup-open").textContent = on ? "Close setup" : "Setup";
+  $("#setup-open").toggleAttribute("aria-current", on);
+  $("#desk-open").toggleAttribute("aria-current", !on);
   if (on) renderSetup(); else { S.draftKey = null; S.showKey = false; }
 }
 
@@ -376,14 +382,14 @@ const state = (label, on, yes, no, title) => `<div class="fact" title="${esc(tit
 function renderSetup() {
   const st = S.st, o = st.options;
   $("#setup").innerHTML = `
-    <section>
+    <section class="panel">
       <h2>Key</h2>
       <p>Encrypts everything between the machines. Type the same one on all of them.</p>
       <input class="input key" id="key" aria-label="Key" type="${S.showKey ? "text" : "password"}" value="${esc(S.draftKey ?? st.key)}" spellcheck="false" autocomplete="off">
       <div class="row"><button class="btn" id="key-eye">${S.showKey ? "Hide" : "Show"}</button><button class="btn" id="key-copy">Copy</button><button class="btn" id="key-new">New key</button><button class="btn primary" id="key-save" ${S.draftKey === null ? "disabled" : ""}>Save</button></div>
       <div class="fact"><span>Fingerprint, equal on every machine</span><b class="px">${esc(st.fingerprint)}</b></div>
     </section>
-    <section>
+    <section class="panel">
       <h2>This machine</h2>
       <div class="row"><input class="input" id="name" aria-label="Name of this machine" maxlength="32" value="${esc(st.self.name)}" spellcheck="false"><button class="btn" id="save-name">Rename</button></div>
       <h2>Connect by address</h2>
@@ -393,7 +399,7 @@ function renderSetup() {
       <h2>Largest file copy</h2>
       <div class="row"><input class="input num" id="limit" aria-label="Largest file copy in MB" type="number" min="1" max="65536" value="${o.fileLimitMB}"><span>MB</span></div>
     </section>
-    <section>
+    <section class="panel">
       <h2>Windows</h2>
       ${rocker("autostart", "Start with Windows", o.autostart)}
       ${rocker("remoteUAC", "Answer administrator prompts from another machine", o.remoteUAC)}
@@ -436,13 +442,13 @@ function showOnboarding() {
   if ($("#onboard")) return;
   const ob = document.createElement("div");
   ob.id = "onboard";
-  ob.innerHTML = `<div class="ob-device">
+  ob.innerHTML = `<div class="ob-device modal">
       <div class="ob-view"><canvas class="ob-cv"></canvas></div>
       <div class="ob-form">
         <h1>One keyboard and mouse for every machine</h1>
         <label for="ob-name">Name of this machine</label>
         <input class="input" id="ob-name" maxlength="32" spellcheck="false" value="${esc(S.st.self.name)}">
-        <div class="ob-mode" id="ob-mode"><button data-v="new" class="on">First machine</button><button data-v="join">I already have a key</button></div>
+        <div class="ob-mode seg" id="ob-mode"><button data-v="new" class="on">First machine</button><button data-v="join">I already have a key</button></div>
         <label for="ob-key" id="ob-key-label"></label>
         <div class="row"><input class="input key" id="ob-key" spellcheck="false" autocomplete="off" readonly><button class="btn" id="ob-copy">Copy</button></div>
         <p id="ob-hint"></p>

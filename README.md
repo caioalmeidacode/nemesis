@@ -20,12 +20,12 @@ One keyboard and mouse for several Windows machines on the same network. The cur
 
 ## Interface
 
-The window is a switch panel under a desk.
+Two tabs, Screens and Setup, over the ports and switches, which stay in sight. The shortcuts are named at the bottom.
 
 | Part | Use |
 | --- | --- |
-| Desk | Every screen at scale; drag a machine to place it. A lit edge is a passage, every other edge is a wall |
-| Ports | Machines in the order of `Ctrl+Alt+F1`…`F4`; the light shows which are connected and where the mouse is |
+| Screens | Every screen at scale; drag a machine to place it. A white edge is a passage, every other edge is a wall |
+| Ports | Machines in the order of `Ctrl+Alt+F1`…`F4`; the square shows which are connected, and the white port has the mouse |
 | Display | Name, address, latency and screens of the chosen machine, what the switch under the pointer does, and messages |
 | Switches | Options of this machine |
 | Setup | Key, name, manual addresses, file limit, start with Windows and the state of the Windows integration |
@@ -128,7 +128,7 @@ The key is stretched with PBKDF2-SHA256; each connection derives its own keys wi
 | `internal/layout/` | Screen geometry, walls, edge crossing and layout merge |
 | `internal/bridge/` | Node, peers, framing, discovery, input routing, clipboard and file transfer, and audio routing (capture, playback, resampling and the jitter buffer); on Windows the hooks, raw input, injection, cursor, clipboard, WASAPI audio, tray, autostart, firewall, UAC policy and the SYSTEM input helper (`*_windows.go`), with stubs for other systems (`*_other.go`) |
 | `internal/server/` | Local listener, request decoding and JSON responses |
-| `web/` | Embedded interface |
+| `web/` | Embedded interface; `house.css` is the style shared by every app (type, buttons, panels, bars), `app.css` the layout of this one |
 | `assets/` | Icon sources |
 | `tools/icon/` | Icon generator: `assets/icon.svg`, `assets/nemesis.ico`, `web/img` |
 | `tools/winres/` | Windows resource generator |
@@ -136,4 +136,4 @@ The key is stretched with PBKDF2-SHA256; each connection derives its own keys wi
 
 ## License
 
-Fonts: Archivo and Geist Pixel, SIL Open Font License (`web/fonts/LICENSE.txt`).
+Fonts: Geist, Geist Mono and Geist Pixel, SIL Open Font License (`web/fonts/LICENSE.txt`).
