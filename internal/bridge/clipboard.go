@@ -29,7 +29,7 @@ const (
 	offerNameShow = 6
 )
 
-var errConnectionLost = errors.New("conexão perdida")
+var errConnectionLost = errors.New("connection lost")
 
 type fileEntry struct {
 	Path string `json:"path"`
@@ -235,7 +235,7 @@ func (cb *Clipboard) becameActive() {
 		pf.warned = true
 		cb.mu.Unlock()
 		if warn {
-			notify("Arquivos não transferidos", fmt.Sprintf("%s passa do limite de %d MB definido no Nemesis.", humanBytes(pf.Total), cb.n.Store.Get().FileLimitMB))
+			notify("Files not transferred", fmt.Sprintf("%s is above the limit of %d MB set in Nemesis.", humanBytes(pf.Total), cb.n.Store.Get().FileLimitMB))
 		}
 		return
 	}
@@ -472,17 +472,17 @@ func (cb *Clipboard) finish(p *Peer, s *inStream, remoteErr string) {
 		}
 	case "files":
 		if s.err != nil || s.idx < len(s.h.Entries) {
-			reason := "transferência interrompida"
+			reason := "transfer interrupted"
 			if s.err != nil {
 				reason = s.err.Error()
 			}
-			notify("Falha ao receber arquivos", fmt.Sprintf("De %s: %s.", s.from, reason))
+			notify("Could not receive the files", fmt.Sprintf("From %s: %s.", s.from, reason))
 			return
 		}
 		cb.remember("files", []byte(strings.Join(s.tops, "\n")))
 		setClipboardFiles(s.tops)
 		clearReceived(s.dest)
-		notify("Arquivos prontos para colar", fmt.Sprintf("%d arquivo(s) de %s. Use Ctrl+V onde quiser.", s.nfiles, s.from))
+		notify("Files ready to paste", fmt.Sprintf("%d file(s) from %s. Press Ctrl+V where you want them.", s.nfiles, s.from))
 	}
 }
 
@@ -499,7 +499,7 @@ func (cb *Clipboard) serveFiles(p *Peer, clip uint32) {
 	if off == nil {
 		h, _ := json.Marshal(streamHeader{SID: sid, Kind: "files", Clip: clip})
 		p.sendBulk(msgStreamStart, h)
-		p.sendBulk(msgStreamEnd, sidBytes(sid, []byte("os arquivos não estão mais disponíveis")))
+		p.sendBulk(msgStreamEnd, sidBytes(sid, []byte("the files are no longer available")))
 		return
 	}
 	var total int64
@@ -535,7 +535,7 @@ func resolveEntry(roots map[string]string, rel string) string {
 func sendFile(p *Peer, sid uint32, full string, size int64, buf []byte) error {
 	f, err := os.Open(full)
 	if err != nil {
-		return fmt.Errorf("não foi possível abrir %s", filepath.Base(full))
+		return fmt.Errorf("could not open %s", filepath.Base(full))
 	}
 	defer f.Close()
 	left := size
@@ -548,10 +548,10 @@ func sendFile(p *Peer, sid uint32, full string, size int64, buf []byte) error {
 			left -= int64(k)
 		}
 		if err == io.EOF && left > 0 {
-			return fmt.Errorf("%s mudou durante a cópia", filepath.Base(full))
+			return fmt.Errorf("%s changed during the copy", filepath.Base(full))
 		}
 		if err != nil && err != io.EOF {
-			return fmt.Errorf("erro ao ler %s", filepath.Base(full))
+			return fmt.Errorf("could not read %s", filepath.Base(full))
 		}
 	}
 	return nil

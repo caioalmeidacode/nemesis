@@ -96,6 +96,6 @@ func Fatal(msg string) {
 }
 
 func RunPlatform(n *Node, open, quit func()) {
-	fmt.Println("Nemesis rodando; a captura de entrada só existe no Windows.")
+	fmt.Println("Nemesis is running; input capture only exists on Windows.")
 	select {}
 }

@@ -168,7 +168,7 @@ func injectKey(vk, scan uint16, ext, up bool) {
 func inputTaskXML(exe string) string {
 	return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Nemesis: mouse e teclado de outras máquinas na tela de bloqueio e nos avisos de administrador</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Nemesis: mouse and keyboard of other machines on the lock screen and administrator prompts</Description></RegistrationInfo>
   <Triggers>
     <BootTrigger><Enabled>true</Enabled></BootTrigger>
   </Triggers>

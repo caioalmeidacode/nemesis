@@ -23,7 +23,7 @@ func main() {
 	if bridge.RunHelperMode(os.Args[1:]) {
 		return
 	}
-	background := flag.Bool("background", false, "inicia sem abrir a janela")
+	background := flag.Bool("background", false, "start without opening the window")
 	flag.Parse()
 
 	root := bridge.DataRoot()
@@ -44,7 +44,7 @@ func main() {
 
 	st, err := store.Open(root)
 	if err != nil {
-		bridge.Fatal("Não foi possível abrir a pasta de dados:\n" + err.Error())
+		bridge.Fatal("Could not open the data folder:\n" + err.Error())
 	}
 
 	tb := make([]byte, 16)
@@ -67,7 +67,7 @@ func main() {
 
 	ln, err := server.Listen()
 	if err != nil {
-		bridge.Fatal("Não foi possível iniciar o servidor local:\n" + err.Error())
+		bridge.Fatal("Could not start the local server:\n" + err.Error())
 	}
 	port := ln.Addr().(*net.TCPAddr).Port
 	store.WriteJSON(filepath.Join(root, "session.json"), bridge.Session{Port: port, Token: token})

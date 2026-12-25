@@ -105,7 +105,7 @@ func (n *Node) Dial(addr string) {
 	}()
 	c, err := net.DialTimeout("tcp", addr, 3*time.Second)
 	if err != nil {
-		n.setFailure(addr, "sem resposta")
+		n.setFailure(addr, "no answer")
 		return
 	}
 	n.establish(c, true)
@@ -145,10 +145,10 @@ func (n *Node) establish(c net.Conn, dialer bool) {
 	if err != nil {
 		c.Close()
 		if err == errWrongKey {
-			n.setFailure(addr, "chave de segurança diferente")
+			n.setFailure(addr, "different key")
 			n.warnWrongKey(HostOf(addr), "")
 		} else if dialer && err != errSelf {
-			n.setFailure(addr, "falha no handshake")
+			n.setFailure(addr, "handshake failed")
 		}
 		return
 	}
@@ -335,7 +335,7 @@ func (n *Node) warnWrongKey(ip, name string) {
 	if name != "" {
 		who = name + " (" + ip + ")"
 	}
-	notify("Chave de segurança diferente", who+" usa outra chave. Use a mesma chave nas duas máquinas.")
+	notify("Different key", who+" uses another key. Use the same key on both machines.")
 }
 
 func (n *Node) SetKey(k string) {
@@ -543,11 +543,11 @@ func (n *Node) trayText() string {
 	sort.Strings(names)
 	switch {
 	case s.Paused:
-		return "Nemesis — pausado"
+		return "Nemesis: paused"
 	case len(names) == 0:
-		return "Nemesis — procurando máquinas"
+		return "Nemesis: looking for machines"
 	default:
-		t := "Nemesis — conectado a "
+		t := "Nemesis: connected to "
 		for i, nm := range names {
 			if i > 0 {
 				t += ", "

@@ -20,7 +20,7 @@ const (
 	keyAlphabet   = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789"
 )
 
-var ErrBadFrame = errors.New("frame inválido")
+var ErrBadFrame = errors.New("invalid frame")
 
 func NormalizeKey(k string) string {
 	var b strings.Builder

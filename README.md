@@ -8,15 +8,27 @@ One keyboard and mouse for several Windows machines on the same network. The cur
 | --- | --- |
 | Layout | Machines arranged like Windows display settings, per-monitor rectangles in physical pixels, edge snapping |
 | Edges | Crossing only where screens touch; all other edges stop the cursor; no wrap-around |
-| Cursor | With *hide cursor* on, a machine hides its cursor whenever the input is on another machine, whether it sent it there or was controlled and left; local mouse or keyboard input shows it again |
+| Cursor | With *Hide when away* on, a machine hides its cursor whenever the input is on another machine, whether it sent it there or was controlled and left; local mouse or keyboard input shows it again |
 | Input | Low-level mouse and keyboard hooks, relative movement, buttons, X buttons, vertical and horizontal wheel; keys sent as scan codes |
 | Games | When a fullscreen or cursor-clipping app hides the cursor, movement is sent as relative deltas and the cursor stays on that machine until the app releases it |
 | Clipboard | Text and images sent on copy; files and folders pulled when the cursor enters the machine, kept in a temporary folder (`%TEMP%\Nemesis`, only the latest transfer) and placed on the clipboard |
-| Audio | The machine with *pull audio* on plays every connected machine's system sound continuously (WASAPI loopback, 48 kHz stereo over the encrypted link) while those machines mute their own output, so all sound comes out where the person sits. Independent of cursor position; a machine that pulls never also streams, so it keeps its own sound |
+| Audio | The machine with *All of it here* on plays every connected machine's system sound continuously (WASAPI loopback, 48 kHz stereo over the encrypted link) while those machines mute their own output, so all sound comes out where the person sits. Independent of cursor position; a machine that pulls never also streams, so it keeps its own sound |
 | Secure input | A helper running as SYSTEM in the console session injects the input of other machines and follows the input desktop, so it reaches the lock screen, UAC prompts (secure desktop included) and elevated windows |
 | UAC | Fallback: optionally moves the controlled machine's elevation prompts off the secure desktop |
 | Network | LAN discovery by UDP broadcast, manual IP fallback, automatic reconnection, AES-256-GCM per session |
 | System | Runs elevated, starts at logon through a scheduled task with highest privileges, tray icon, firewall rule |
+
+## Interface
+
+The window is a switch panel under a desk.
+
+| Part | Use |
+| --- | --- |
+| Desk | Every screen at scale; drag a machine to place it. A lit edge is a passage, every other edge is a wall |
+| Ports | Machines in the order of `Ctrl+Alt+F1`…`F4`; the light shows which are connected and where the mouse is |
+| Display | Name, address, latency and screens of the chosen machine, what the switch under the pointer does, and messages |
+| Switches | Options of this machine |
+| Setup | Key, name, manual addresses, file limit, start with Windows and the state of the Windows integration |
 
 ## Requirements
 
@@ -42,11 +54,24 @@ go run tools/icon/main.go
 go run tools/winres/main.go
 ```
 
+## Signing
+
+`build.bat` signs the executable as `carnaleffigy` with a certificate of its own, created by the first build on the machine and shared by every app. `build.sh` signs only where the key exists.
+
+| Path | Content |
+| --- | --- |
+| `%APPDATA%\carnaleffigy\signing.key` | Private key, encrypted for the Windows user (DPAPI); never leaves the machine |
+| `%APPDATA%\carnaleffigy\carnaleffigy.cer` | Public certificate |
+
+`tools\sign\trust.bat` installs the certificate as trusted (administrator, once per PC). On another PC, copy the `.cer` there and drop it on `trust.bat`. Without that step Windows shows the publisher as unknown.
+
+The version is fixed at `33.25.12.7` in `tools/winres/main.go`.
+
 ## Setup
 
-1. Run `Nemesis.exe` on the first machine, choose *Primeira máquina* and copy the generated key.
-2. Run it on the other machine, choose *Já tenho uma chave* and type the same key.
-3. Arrange the machines in *Layout*.
+1. Run `Nemesis.exe` on the first machine, choose *First machine* and copy the generated key.
+2. Run it on the other machine, choose *I already have a key* and type the same key.
+3. Drag the machines on the desk until their screens touch.
 
 The first run registers the `Nemesis` scheduled task (logon trigger, highest privileges, no battery restrictions), the `Nemesis Input` scheduled task (boot trigger, runs `Nemesis.exe --system` as SYSTEM) and the `Nemesis` inbound firewall rule. The SYSTEM launcher starts `Nemesis.exe --input-helper` in the active console session; the helper connects to the elevated Nemesis over loopback with a key kept in `%ProgramData%\Nemesis\input.json`, readable only by SYSTEM and Administrators. Keep the executable in a fixed folder; opening it from a new path updates the task.
 
@@ -73,7 +98,7 @@ The key is stretched with PBKDF2-SHA256; each connection derives its own keys wi
 
 | Case | Behaviour |
 | --- | --- |
-| UAC elevation prompts | Reached through the secure input helper. Without it, the *Aceitar avisos de administrador (UAC) daqui* option moves them to the normal desktop, at the cost of some UAC protection on that machine |
+| UAC elevation prompts | Reached through the secure input helper. Without it, the *Answer administrator prompts from another machine* option moves them to the normal desktop, at the cost of some UAC protection on that machine |
 | Lock screen, sign-in | Reached through the secure input helper once a user is signed in and Nemesis runs; before the first sign-in after boot nothing listens on the network |
 | `Ctrl+Alt+Del` | Never injected; Windows only accepts it from the physical keyboard |
 | Locking the controlling machine | Control returns to it |
@@ -107,7 +132,8 @@ The key is stretched with PBKDF2-SHA256; each connection derives its own keys wi
 | `assets/` | Icon sources |
 | `tools/icon/` | Icon generator: `assets/icon.svg`, `assets/nemesis.ico`, `web/img` |
 | `tools/winres/` | Windows resource generator |
+| `tools/sign/` | Authenticode signer and the certificate installer (`trust.bat`) |
 
 ## License
 
-Fonts: Geist, SIL Open Font License (`web/fonts/LICENSE.txt`).
+Fonts: Archivo and Geist Pixel, SIL Open Font License (`web/fonts/LICENSE.txt`).

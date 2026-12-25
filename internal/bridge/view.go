@@ -115,9 +115,9 @@ func (n *Node) setPaused(v bool) {
 	s := n.Store.Update(func(s *store.Settings) { s.Paused = v })
 	n.Ctl.ApplySettings(s)
 	if v {
-		notify("Nemesis pausado", "A troca entre máquinas está desligada. Ctrl+Alt+P retoma.")
+		notify("Nemesis paused", "The mouse stays on this machine. Ctrl+Alt+P resumes.")
 	} else {
-		notify("Nemesis ativo", "A troca entre máquinas voltou a funcionar.")
+		notify("Nemesis resumed", "The mouse crosses between the machines again.")
 	}
 	n.Changed()
 }

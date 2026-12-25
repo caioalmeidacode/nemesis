@@ -48,7 +48,7 @@ func Register(mux *http.ServeMux, n *bridge.Node, token string) {
 	auth := func(h http.HandlerFunc) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
 			if r.Header.Get("X-Nemesis") != token && r.URL.Query().Get("t") != token {
-				server.WriteError(w, 403, "não autorizado")
+				server.WriteError(w, 403, "not authorized")
 				return
 			}
 			h(w, r)
@@ -63,7 +63,7 @@ func Register(mux *http.ServeMux, n *bridge.Node, token string) {
 	mux.HandleFunc("GET /api/events", auth(func(w http.ResponseWriter, r *http.Request) {
 		fl, ok := w.(http.Flusher)
 		if !ok {
-			server.WriteError(w, 500, "stream indisponível")
+			server.WriteError(w, 500, "stream unavailable")
 			return
 		}
 		w.Header().Set("Content-Type", "text/event-stream")
@@ -96,11 +96,11 @@ func Register(mux *http.ServeMux, n *bridge.Node, token string) {
 		}
 		name := cleanName(req.Name)
 		if name == "" {
-			server.WriteError(w, 400, "Dê um nome para esta máquina.")
+			server.WriteError(w, 400, "Give this machine a name.")
 			return
 		}
 		if len(seal.NormalizeKey(req.Key)) < seal.MinKeyLength {
-			server.WriteError(w, 400, fmt.Sprintf("A chave precisa de pelo menos %d letras ou números.", seal.MinKeyLength))
+			server.WriteError(w, 400, fmt.Sprintf("The key needs at least %d letters or digits.", seal.MinKeyLength))
 			return
 		}
 		n.Store.Update(func(s *store.Settings) { s.Name, s.Onboarded = name, true })
@@ -115,7 +115,7 @@ func Register(mux *http.ServeMux, n *bridge.Node, token string) {
 		}
 		name := cleanName(req.Name)
 		if name == "" {
-			server.WriteError(w, 400, "O nome não pode ficar vazio.")
+			server.WriteError(w, 400, "The name cannot be empty.")
 			return
 		}
 		n.Store.Update(func(s *store.Settings) { s.Name = name })
@@ -129,7 +129,7 @@ func Register(mux *http.ServeMux, n *bridge.Node, token string) {
 			return
 		}
 		if len(seal.NormalizeKey(req.Key)) < seal.MinKeyLength {
-			server.WriteError(w, 400, fmt.Sprintf("A chave precisa de pelo menos %d letras ou números.", seal.MinKeyLength))
+			server.WriteError(w, 400, fmt.Sprintf("The key needs at least %d letters or digits.", seal.MinKeyLength))
 			return
 		}
 		n.SetKey(req.Key)
@@ -147,13 +147,13 @@ func Register(mux *http.ServeMux, n *bridge.Node, token string) {
 		}
 		if p.Autostart != nil {
 			if err := bridge.SetAutostart(*p.Autostart); err != nil {
-				server.WriteError(w, 500, "Não foi possível alterar a inicialização com o Windows: "+err.Error())
+				server.WriteError(w, 500, "Could not change the start with Windows: "+err.Error())
 				return
 			}
 		}
 		if p.RemoteUAC != nil {
 			if err := bridge.SetRemoteUAC(*p.RemoteUAC); err != nil {
-				server.WriteError(w, 500, "Não foi possível alterar o comportamento do controle de conta de usuário: "+err.Error())
+				server.WriteError(w, 500, "Could not change the administrator prompts: "+err.Error())
 				return
 			}
 		}
@@ -203,7 +203,7 @@ func Register(mux *http.ServeMux, n *bridge.Node, token string) {
 		host := bridge.HostOf(bridge.WithPort(addr))
 		if net.ParseIP(host) == nil {
 			if _, err := net.LookupHost(host); err != nil {
-				server.WriteError(w, 400, "Endereço inválido. Use o IP da outra máquina, por exemplo 192.168.0.12.")
+				server.WriteError(w, 400, "Invalid address. Use the IP of the other machine, such as 192.168.0.12.")
 				return
 			}
 		}

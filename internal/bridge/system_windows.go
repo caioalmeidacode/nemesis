@@ -44,7 +44,7 @@ func xmlEscape(s string) string {
 func taskXML(exe, account string) string {
 	return `<?xml version="1.0" encoding="UTF-16"?>
 <Task version="1.2" xmlns="http://schemas.microsoft.com/windows/2004/02/mit/task">
-  <RegistrationInfo><Description>Nemesis: teclado e mouse compartilhados entre computadores</Description></RegistrationInfo>
+  <RegistrationInfo><Description>Nemesis: keyboard and mouse shared between computers</Description></RegistrationInfo>
   <Triggers>
     <LogonTrigger><Enabled>true</Enabled><UserId>` + xmlEscape(account) + `</UserId></LogonTrigger>
   </Triggers>
@@ -102,7 +102,7 @@ func SetAutostart(on bool) error {
 		return nil
 	}
 	if !isAdmin() {
-		return errors.New("o Nemesis precisa estar aberto como administrador")
+		return errors.New("Nemesis must be open as administrator")
 	}
 	exe, err := os.Executable()
 	if err != nil {
@@ -137,7 +137,7 @@ const secureDesktopKey = `HKLM\SOFTWARE\Microsoft\Windows\CurrentVersion\Policie
 // It does not touch Ctrl+Alt+Del or the lock screen, which stay unreachable.
 func SetRemoteUAC(on bool) error {
 	if !isAdmin() {
-		return errors.New("o Nemesis precisa estar aberto como administrador")
+		return errors.New("Nemesis must be open as administrator")
 	}
 	value := "1"
 	if on {
@@ -167,7 +167,7 @@ func ensureFirewall(st *store.Store, exe string) {
 func IntegrateSystem(st *store.Store) {
 	autostartOn.Store(taskExists())
 	if !isAdmin() {
-		notify("Nemesis sem permissão de administrador", "Abra o Nemesis como administrador para controlar janelas elevadas e iniciar com o Windows.")
+		notify("Nemesis is not running as administrator", "Open Nemesis as administrator to control elevated windows and start with Windows.")
 		return
 	}
 	exe, err := os.Executable()
@@ -180,16 +180,16 @@ func IntegrateSystem(st *store.Store) {
 	runHidden("netsh", "advfirewall", "firewall", "delete", "rule", "name="+legacyName)
 	ensureFirewall(st, exe)
 	if err := startSecureInput(exe); err != nil {
-		notify("Tela de bloqueio e avisos do UAC", "Não foi possível preparar o controle seguro: "+err.Error())
+		notify("Lock screen and administrator prompts", "Could not prepare secure control: "+err.Error())
 	}
 	if st.Get().RemoteUAC {
 		if err := SetRemoteUAC(true); err != nil {
-			notify("Prompts de administrador remotos", "Não foi possível ajustar o controle de conta de usuário: "+err.Error())
+			notify("Remote administrator prompts", "Could not adjust the administrator prompts: "+err.Error())
 		}
 	}
 	if st.Get().Autostart {
 		if err := SetAutostart(true); err != nil {
-			notify("Inicialização com o Windows", "Não foi possível registrar a tarefa: "+err.Error())
+			notify("Start with Windows", "Could not register the task: "+err.Error())
 		}
 	}
 }

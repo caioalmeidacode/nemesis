@@ -1,5 +1,5 @@
 <!doctype html>
-<html lang="pt-BR">
+<html lang="en">
 <head>
 <meta charset="utf-8">
 <title>Nemesis</title>
@@ -9,15 +9,23 @@
 <link rel="icon" href="img/favicon.ico" sizes="16x16 24x24 32x32 48x48 64x64">
 <link rel="icon" type="image/png" sizes="32x32" href="img/icon-32.png">
 <link rel="icon" type="image/png" sizes="256x256" href="img/icon-256.png">
-<link rel="preload" href="fonts/geist.woff2" as="font" type="font/woff2" crossorigin>
+<link rel="preload" href="fonts/archivo.woff2" as="font" type="font/woff2" crossorigin>
 <link rel="stylesheet" href="app.css">
 </head>
 <body>
-<div class="grain"></div>
-<div id="app">
-  <aside class="sidebar" id="sidebar"></aside>
-  <main class="main" id="main"></main>
-</div>
+<main id="desk">
+  <div id="stage"></div>
+  <div id="crossings"></div>
+  <ul id="notices"></ul>
+  <div id="setup" hidden></div>
+</main>
+<footer id="panel">
+  <div class="plate"><canvas id="logo"></canvas><b>Nemesis</b></div>
+  <div id="ports"></div>
+  <div class="screen"><div id="display"></div>
+    <div class="keys"><button id="reconnect">Reconnect</button><button id="forget">Forget</button><button id="setup-open">Setup</button></div></div>
+  <div id="switches"></div>
+</footer>
 <div class="toasts" id="toasts"></div>
 <script src="icons.js"></script>
 <script src="logo.js"></script>

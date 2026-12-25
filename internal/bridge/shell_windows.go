@@ -60,7 +60,7 @@ func RunPlatform(n *Node, open, quit func()) {
 	runtime.LockOSThread()
 	hwnd := createWindow("NemesisShell", shellProcCB, 0)
 	if hwnd == 0 {
-		Fatal("Não foi possível criar a janela de sistema do Nemesis.")
+		Fatal("Could not create the Nemesis system window.")
 	}
 	shellHwnd.Store(hwnd)
 	taskbarMsg, _, _ = procRegisterWindowMessageW.Call(ptr(utf16Ptr("TaskbarCreated")))
@@ -331,16 +331,16 @@ func showTrayMenu(hwnd uintptr) {
 	}
 	defer procDestroyMenu.Call(m)
 	paused := theNode.Store.Get().Paused
-	procAppendMenuW.Call(m, mfString, menuOpen, ptr(utf16Ptr("Abrir Nemesis")))
+	procAppendMenuW.Call(m, mfString, menuOpen, ptr(utf16Ptr("Open Nemesis")))
 	procAppendMenuW.Call(m, mfSeparator, 0, 0)
 	pauseFlags := uintptr(mfString)
 	if paused {
 		pauseFlags |= mfChecked
 	}
-	procAppendMenuW.Call(m, pauseFlags, menuPause, ptr(utf16Ptr("Pausar troca entre máquinas\tCtrl+Alt+P")))
-	procAppendMenuW.Call(m, mfString, menuReconnect, ptr(utf16Ptr("Reconectar\tCtrl+Alt+R")))
+	procAppendMenuW.Call(m, pauseFlags, menuPause, ptr(utf16Ptr("Pause crossing\tCtrl+Alt+P")))
+	procAppendMenuW.Call(m, mfString, menuReconnect, ptr(utf16Ptr("Reconnect\tCtrl+Alt+R")))
 	procAppendMenuW.Call(m, mfSeparator, 0, 0)
-	procAppendMenuW.Call(m, mfString, menuQuit, ptr(utf16Ptr("Sair")))
+	procAppendMenuW.Call(m, mfString, menuQuit, ptr(utf16Ptr("Quit")))
 	pt := getCursorPos()
 	procSetForegroundWindow.Call(hwnd)
 	cmd, _, _ := procTrackPopupMenu.Call(m, tpmReturnCmd|tpmRightButton|tpmBottomAlign, uintptr(pt.X), uintptr(pt.Y), 0, hwnd, 0)

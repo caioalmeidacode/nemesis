@@ -7,7 +7,7 @@ import (
 	"sync"
 )
 
-var errNoAudio = errors.New("áudio só funciona no Windows")
+var errNoAudio = errors.New("audio only works on Windows")
 
 // Wire format for streamed audio: 48 kHz, stereo, signed 16-bit, interleaved.
 const (

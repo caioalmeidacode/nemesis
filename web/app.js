@@ -1,8 +1,8 @@
 "use strict";
 
 const qs = new URLSearchParams(location.search);
-const TOKEN = qs.get("t") || sessionStorage.getItem("iu_t") || "";
-sessionStorage.setItem("iu_t", TOKEN);
+const TOKEN = qs.get("t") || sessionStorage.getItem("nemesis_t") || "";
+sessionStorage.setItem("nemesis_t", TOKEN);
 if (qs.has("t")) history.replaceState(null, "", "/");
 
 async function api(method, path, body) {
@@ -11,7 +11,7 @@ async function api(method, path, body) {
   const r = await fetch(path, opt);
   let data = null;
   try { data = await r.json(); } catch { }
-  if (!r.ok) throw new Error((data && data.error) || `Erro ${r.status}`);
+  if (!r.ok) throw new Error((data && data.error) || `Error ${r.status}`);
   return data;
 }
 
@@ -21,22 +21,54 @@ const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({ "&": "&amp;", "<": 
 
 const S = {
   st: null,
-  view: localStorage.getItem("iu_view") || "layout",
+  setup: false,
+  selected: "",
   drag: null,
   pending: {},
   fit: null,
   showKey: false,
   draftKey: null,
   lastSig: "",
-  lastView: "",
+  message: null,
+  hint: null,
+  forgetArmed: "",
 };
 
+const SWITCHES = [
+  ["Mouse", [
+    ["paused", "Cross screens", "The mouse crosses to the machine whose screen touches this one. Off: it stays here. Ctrl+Alt+P", true],
+    ["switchWhileDragging", "While dragging", "Crosses even with a mouse button held. Off: dragging a window to the edge stays here."],
+    ["hideCursor", "Hide when away", "This machine hides its cursor while the mouse is on another one."],
+  ]],
+  ["Keyboard", [
+    ["hotkeys", "Shortcuts", "Ctrl+Alt with F1 to F4 jumps to a port, L locks every machine, P pauses, R reconnects."],
+  ]],
+  ["Clipboard", [
+    ["clipboard", "Text, images", "What is copied on one machine can be pasted on the others."],
+    ["files", "Files", "Copy in Explorer, take the mouse to the other machine and paste."],
+  ]],
+  ["Sound", [
+    ["pullAudio", "All of it here", "Plays the sound of every machine on this one and mutes the others. Turn on only where you sit."],
+  ]],
+  ["Power", [
+    ["keepAwake", "Keep awake", "While you use this machine the others do not sleep or start the screen saver."],
+  ]],
+];
+
+let messageTimer = 0;
 function toast(text, kind = "info", ms = 4200) {
-  const el = document.createElement("div");
-  el.className = "toast " + kind;
-  el.innerHTML = `${svg(kind === "error" ? "alert" : "check")}<div>${esc(text)}</div>`;
-  $("#toasts").appendChild(el);
-  setTimeout(() => { el.classList.add("out"); setTimeout(() => el.remove(), 260); }, ms);
+  if ($("#onboard") || !$("#display")) {
+    const el = document.createElement("div");
+    el.className = "toast " + kind;
+    el.textContent = text;
+    $("#toasts").appendChild(el);
+    setTimeout(() => el.remove(), ms);
+    return;
+  }
+  S.message = { text, kind };
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => { S.message = null; renderDisplay(); }, ms);
+  renderDisplay();
 }
 
 async function act(fn) {
@@ -48,13 +80,15 @@ async function act(fn) {
 }
 
 function fmtAgo(ts) {
-  if (!ts) return "nunca";
+  if (!ts) return "never";
   const s = Date.now() / 1000 - ts;
-  if (s < 60) return "agora";
-  if (s < 3600) return `há ${Math.floor(s / 60)} min`;
-  if (s < 86400) return `há ${Math.floor(s / 3600)} h`;
-  return new Date(ts * 1000).toLocaleDateString("pt-BR");
+  if (s < 60) return "just now";
+  if (s < 3600) return `${Math.floor(s / 60)} min ago`;
+  if (s < 86400) return `${Math.floor(s / 3600)} h ago`;
+  return new Date(ts * 1000).toLocaleDateString("en-GB", { day: "numeric", month: "short" });
 }
+
+const fmtRTT = v => v < 1 ? "< 1 ms" : `${v.toFixed(v < 10 ? 1 : 0)} ms`;
 
 function machines() {
   const st = S.st;
@@ -63,85 +97,91 @@ function machines() {
   return list;
 }
 
-function fkey(id) {
-  const i = (S.st.control.order || []).indexOf(id);
-  return i >= 0 && i < 4 ? "F" + (i + 1) : "";
+const activeId = () => S.st.control.active;
+
+function ports() {
+  const all = machines(), order = S.st.control.order || [];
+  const rank = m => { const i = order.indexOf(m.id); return i < 0 ? 99 : i; };
+  return all.sort((a, b) => rank(a) - rank(b));
 }
 
-function activeId() { return S.st.control.active; }
+function portOf(id) { return ports().findIndex(m => m.id === id) + 1; }
 
 function render(force) {
   if (!S.st) return;
-  renderSidebar();
   if (!S.st.onboarded) { showOnboarding(); return; }
   hideOnboarding();
-  renderView(force);
-}
-
-function renderSidebar() {
-  const sb = $("#sidebar");
-  if (!$(".brand", sb)) {
-    sb.innerHTML = `
-      <div class="brand"><canvas id="logo"></canvas><div class="word">Nemesis</div></div>
-      <nav class="nav" id="nav"></nav>
-      <div class="nav-label">Máquinas</div>
-      <div class="side-list" id="side-list"></div>
-      <div class="side-bottom" id="me"></div>`;
-    Twins.attach($("#logo"), { line: 1.1 });
+  if (S.drag) return;
+  const sig = signature();
+  if (force || sig !== S.lastSig) {
+    S.lastSig = sig;
+    renderDesk();
+    renderNotices();
+    renderPorts();
+    renderSwitches();
+    const typing = document.activeElement?.matches("#setup input");
+    if (S.setup && (force || !typing)) renderSetup();
   }
-  const st = S.st;
-  const navs = [["layout", "Layout", "layout"], ["machines", "Máquinas", "machines"], ["settings", "Ajustes", "settings"]];
-  $("#nav").innerHTML = navs.map(([v, l, ic]) => `<button class="nav-item ${S.view === v ? "active" : ""}" data-nav="${v}">${svg(ic)}<span>${l}</span></button>`).join("");
-  $$("#nav [data-nav]").forEach(b => b.onclick = () => go(b.dataset.nav));
-  const here = activeId();
-  $("#side-list").innerHTML = machines().map(m => `<button class="side-m ${m.online ? "" : "off"}" data-go="layout">
-    <span class="ico">${svg(m.self ? "monitor" : "machines")}</span><span class="nm">${esc(m.name)}</span>
-    ${fkey(m.id) ? `<kbd>${fkey(m.id)}</kbd>` : ""}<span class="dot ${m.id === here ? "here" : m.online ? "on" : ""}"></span></button>`).join("");
-  $$("#side-list [data-go]").forEach(b => b.onclick = () => go("layout"));
-  const online = st.peers.filter(p => p.online).length;
-  const status = st.options.paused ? "Pausado" : online ? `${online} conectada${online > 1 ? "s" : ""}` : "Procurando máquinas…";
-  $("#me").innerHTML = `<div class="me"><span class="ico">${svg(st.options.paused ? "pause" : "link")}</span>
-    <div style="min-width:0;flex:1"><div class="an">${esc(st.self.name)}</div><div class="at">${status}</div></div></div>`;
-}
-
-function go(view) {
-  S.view = view;
-  localStorage.setItem("iu_view", view);
-  render(true);
+  renderDisplay();
 }
 
 function signature() {
   const st = S.st;
-  const peers = st.peers.map(p => [p.id, p.name, p.online, p.addr, p.monitors, p.lastSeen]);
-  return JSON.stringify([S.view, st.self, st.key, st.options, st.manual, peers, st.sightings, st.failures, st.layout, st.control, st.admin, st.autostartActive, st.secureInput, st.exe]);
+  const peers = st.peers.map(p => [p.id, p.name, p.online, p.addr, p.monitors]);
+  return JSON.stringify([st.self, st.key, st.options, st.manual, peers, st.sightings.map(s => [s.addr, s.name, s.wrongKey]), st.failures, st.layout, st.control, st.admin, st.autostartActive, st.secureInput, st.exe]);
 }
 
-function renderView(force) {
-  const main = $("#main");
-  if (S.drag) return;
-  const sig = signature();
-  const focused = document.activeElement && main.contains(document.activeElement) && document.activeElement.matches("input");
-  if (!force && (sig === S.lastSig || focused)) {
-    if (S.view === "machines") updateRTT();
-    return;
-  }
-  S.lastSig = sig;
-  const fresh = S.lastView !== S.view;
-  S.lastView = S.view;
-  const scroll = $(".view", main) ? $(".view", main).scrollTop : 0;
-  const html = S.view === "machines" ? machinesHTML() : S.view === "settings" ? settingsHTML() : layoutHTML();
-  main.innerHTML = `<div class="view ${fresh ? "enter" : "quiet"}">${html}</div>`;
-  if (!fresh) $(".view", main).scrollTop = scroll;
-  if (S.view === "machines") bindMachines();
-  else if (S.view === "settings") bindSettings();
-  else bindLayout();
+function renderPorts() {
+  const here = activeId(), list = ports(), order = S.st.control.order || [];
+  if (!list.some(m => m.id === S.selected)) S.selected = S.st.self.id;
+  $("#ports").innerHTML = Array.from({ length: Math.max(4, list.length) }, (_, i) => {
+    const m = list[i];
+    if (!m) return `<div class="port vacant"><b>${i + 1}</b><span class="led"></span><span class="pn">empty</span></div>`;
+    const cls = [m.online && "on", m.id === here && "here", m.id === S.selected && "selected"].filter(Boolean).join(" ");
+    return `<button class="port ${cls}" data-port="${m.id}" title="${order.indexOf(m.id) >= 0 && i < 4 ? `Ctrl+Alt+F${i + 1} jumps to it` : ""}"><b>${i + 1}</b><span class="led"></span><span class="pn">${esc(m.name)}</span></button>`;
+  }).join("");
 }
 
-function updateRTT() {
-  for (const p of S.st.peers) {
-    const el = $(`[data-rtt="${p.id}"]`);
-    if (el && p.online) el.textContent = p.rtt < 1 ? "< 1 ms" : `${p.rtt.toFixed(p.rtt < 10 ? 1 : 0)} ms`;
+function renderSwitches() {
+  const o = S.st.options;
+  $("#switches").innerHTML = SWITCHES.map(([group, list]) => `<fieldset><legend>${group}</legend><div>${list.map(([key, label, , inverted]) => rocker(key, label, inverted ? !o[key] : o[key])).join("")}</div></fieldset>`).join("");
+}
+
+function rocker(key, label, on) {
+  return `<button class="rocker ${on ? "on" : ""}" data-opt="${key}" role="switch" aria-checked="${on}"><i></i><span>${label}</span></button>`;
+}
+
+function renderDisplay() {
+  const el = $("#display");
+  if (!el || !S.st) return;
+  const m = machines().find(x => x.id === S.selected) || machines()[0];
+  let html, kind = "";
+  if (S.message) {
+    kind = S.message.kind;
+    html = `<p>${esc(S.message.text)}</p>`;
+  } else if (S.hint) {
+    html = `<h2>${esc(S.hint[0])}</h2><p>${esc(S.hint[1])}</p>`;
+  } else {
+    const screens = m.monitors.map(r => `${r.w}×${r.h}`).join(" + ");
+    const where = m.id === activeId() ? "Mouse is here" : m.online ? "Connected" : `Off, seen ${fmtAgo(m.lastSeen)}`;
+    const link = m.self ? S.st.self.ips.join("  ") : `${m.addr || ""}${m.online ? "  " + fmtRTT(m.rtt) : ""}`;
+    html = `<h2><b>${portOf(m.id)}</b> ${esc(m.name)}</h2><p>${m.self ? "This machine. " : ""}${S.st.options.paused ? "Crossing is off" : where}</p><p class="data">${esc(link)}</p><p class="data">${esc(screens)}</p>`;
   }
+  if (el.innerHTML !== html) el.innerHTML = html;
+  el.className = kind;
+  const forget = $("#forget");
+  forget.disabled = m.self;
+  forget.textContent = S.forgetArmed === m.id ? "Confirm" : "Forget";
+}
+
+function renderNotices() {
+  const st = S.st, model = layoutModel(), out = [];
+  for (const m of isolated(model)) out.push(`<b>${esc(m.name)}</b> touches no other screen, so the mouse cannot reach it. Drag it until the edges meet.`);
+  if (model.length === 1) out.push("No other machine yet. Open Nemesis on the other one and type the same key; it shows up here.");
+  for (const s of st.sightings.filter(x => x.wrongKey)) out.push(`<b>${esc(s.name || s.addr)}</b> (${esc(s.addr)}) has a different key. Both must use the same one.`);
+  for (const [addr, why] of Object.entries(st.failures || {})) out.push(`${esc(addr)}: ${esc(why)}.`);
+  if (!st.admin) out.push("Nemesis is not running as administrator, so Windows blocks it inside elevated windows.");
+  $("#notices").innerHTML = out.map(t => `<li>${t}</li>`).join("");
 }
 
 function layoutModel() {
@@ -161,7 +201,7 @@ function bbox(rects) {
 function computeFit(model, W, H) {
   const all = model.flatMap(m => m.rects);
   const b = bbox(all);
-  const scale = Math.min((W - 140) / Math.max(b.w, 1), (H - 110) / Math.max(b.h, 1), 0.2);
+  const scale = Math.min((W - 160) / Math.max(b.w, 1), (H - 130) / Math.max(b.h, 1), 0.2);
   return { scale, ox: (W - b.w * scale) / 2 - b.x * scale, oy: (H - b.h * scale) / 2 - b.y * scale };
 }
 
@@ -178,58 +218,44 @@ function isolated(model) {
   return model.filter(m => !model.some(o => o.id !== m.id && m.rects.some(r => o.rects.some(q => touches(r, q)))));
 }
 
-function layoutHTML() {
-  const model = layoutModel();
-  const lonely = isolated(model);
-  const peers = model.length - 1;
-  return `
-    <div class="page-head"><div><h1>Layout</h1>
-      <div class="sub">Arraste as máquinas como em Configurações de tela do Windows. O mouse só passa para outra máquina onde as telas se encostam; nas outras bordas ele para, como numa parede.</div></div>
-      <button class="btn" id="reconnect">${svg("refresh")}Reconectar</button></div>
-    <div class="stage-wrap">
-      <div class="stage" id="stage"></div>
-      <div class="stage-foot">
-        <span class="lg"><i class="sw here"></i>Onde o mouse está</span>
-        <span class="lg"><i class="sw"></i>Conectada</span>
-        <span class="lg"><i class="sw off"></i>Desconectada</span>
-        <span class="grow"></span>
-        <span class="lg"><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>F1</kbd>…<kbd>F4</kbd> vai direto para a máquina</span>
-      </div>
-    </div>
-    ${lonely.map(m => `<div class="warn-line">${svg("alert")}<div><b>${esc(m.name)}</b> não encosta em nenhuma outra tela, então o mouse não chega até ela. Arraste até as bordas se tocarem.</div></div>`).join("")}
-    ${peers === 0 ? `<div class="warn-line">${svg("wifi")}<div>Nenhuma outra máquina ainda. Instale o Nemesis na outra máquina com a mesma chave de segurança (Ajustes → Chave de segurança) e ela aparece aqui.</div></div>` : ""}
-    <div class="tips">
-      <div class="tip" style="--i:0"><b>${svg("wall")}Paredes de verdade</b>As bordas sem vizinho seguram o mouse. Nada de atravessar o notebook e voltar pelo outro lado.</div>
-      <div class="tip" style="--i:1"><b>${svg("clipboard")}Copiar e colar</b>Texto, imagens e arquivos copiados numa máquina ficam prontos para colar na outra.</div>
-      <div class="tip" style="--i:2"><b>${svg("keyboard")}Atalhos</b><kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>L</kbd> bloqueia todas, <kbd>Ctrl</kbd><kbd>Alt</kbd><kbd>P</kbd> pausa a troca.</div>
-    </div>`;
+function crossings(model) {
+  const out = [];
+  model.forEach((m, i) => model.slice(i + 1).forEach(o => {
+    if (!m.online || !o.online) return;
+    for (const a of m.rects) for (const b of o.rects) {
+      const h = overlapLen(a.y, a.h, b.y, b.h), w = overlapLen(a.x, a.w, b.x, b.w);
+      if (h > 0 && a.x + a.w === b.x) out.push({ x: b.x, y: Math.max(a.y, b.y), len: h, vertical: true });
+      if (h > 0 && b.x + b.w === a.x) out.push({ x: a.x, y: Math.max(a.y, b.y), len: h, vertical: true });
+      if (w > 0 && a.y + a.h === b.y) out.push({ x: Math.max(a.x, b.x), y: b.y, len: w });
+      if (w > 0 && b.y + b.h === a.y) out.push({ x: Math.max(a.x, b.x), y: a.y, len: w });
+    }
+  }));
+  return out;
 }
 
-function placeMachines(stage, model) {
-  const f = S.fit;
-  stage.innerHTML = "";
-  const here = activeId();
-  for (const m of model) {
-    const b = bbox(m.rects);
-    const el = document.createElement("div");
-    el.className = `machine ${m.online ? "" : "off"} ${m.self ? "self" : ""} ${m.id === here ? "here" : ""}`;
-    el.dataset.id = m.id;
-    el.style.left = (b.x * f.scale + f.ox) + "px";
-    el.style.top = (b.y * f.scale + f.oy) + "px";
-    el.style.width = b.w * f.scale + "px";
-    el.style.height = b.h * f.scale + "px";
-    const primary = m.rects.find(r => r.primary) || m.rects[0];
-    el.innerHTML = m.rects.map(r => {
+function drawCrossings(model) {
+  const f = S.fit, off = S.st.options.paused;
+  $("#crossings").innerHTML = crossings(model).map(c => `<i class="${c.vertical ? "v" : "h"} ${off ? "off" : ""}" style="left:${c.x * f.scale + f.ox}px;top:${c.y * f.scale + f.oy}px;${c.vertical ? "height" : "width"}:${c.len * f.scale}px"></i>`).join("");
+}
+
+function drawMachines(model) {
+  const f = S.fit, here = activeId();
+  $("#stage").innerHTML = model.map(m => {
+    const b = bbox(m.rects), primary = m.rects.find(r => r.primary) || m.rects[0];
+    const cls = ["machine", !m.online && "off", m.id === here && "here", m.id === S.selected && "selected"].filter(Boolean).join(" ");
+    return `<div class="${cls}" data-id="${m.id}" style="left:${b.x * f.scale + f.ox}px;top:${b.y * f.scale + f.oy}px;width:${b.w * f.scale}px;height:${b.h * f.scale}px">${m.rects.map(r => {
       const w = r.w * f.scale, h = r.h * f.scale;
-      const label = r === primary;
-      const small = w < 110 || h < 70;
-      const status = m.id === here ? `<span class="chip solid">${svg("cursor")}Mouse aqui</span>` : m.online ? "" : `<span class="chip dim">desconectada</span>`;
-      return `<div class="mon ${r.primary ? "primary" : ""} ${small ? "small" : ""}" style="left:${(r.x - b.x) * f.scale}px;top:${(r.y - b.y) * f.scale}px;width:${w}px;height:${h}px">
-        ${label ? `${m.self ? `<span class="pin">ESTA</span>` : ""}<div class="mn">${esc(m.name)}</div><div class="mr">${r.w}×${r.h}</div><div class="mk">${fkey(m.id) ? `<kbd>${fkey(m.id)}</kbd>` : ""}${status}</div>` : `<div class="mr">${r.w}×${r.h}</div>`}
-      </div>`;
-    }).join("");
-    stage.appendChild(el);
-  }
+      return `<div class="mon ${w < 120 || h < 118 ? "small" : ""}" style="left:${(r.x - b.x) * f.scale}px;top:${(r.y - b.y) * f.scale}px;width:${w}px;height:${h}px"><div class="glass">
+        ${r === primary ? `<b>${portOf(m.id)}</b><span class="mn">${esc(m.name)}</span>${m.id === here ? svg("cursor") : ""}` : ""}<span class="mr">${r.w}×${r.h}</span></div></div>`;
+    }).join("")}</div>`;
+  }).join("");
+}
+
+function renderDesk() {
+  const desk = $("#desk"), model = layoutModel();
+  S.fit = computeFit(model, desk.clientWidth, desk.clientHeight);
+  drawMachines(model);
+  drawCrossings(model);
 }
 
 function snap(id, raw, model) {
@@ -262,30 +288,28 @@ function snap(id, raw, model) {
   return p;
 }
 
-function bindLayout() {
-  $("#reconnect").onclick = () => act(() => api("POST", "/api/reconnect")).then(r => r && toast("Reconectando…"));
+function bindDesk() {
   const stage = $("#stage");
-  const model = layoutModel();
-  S.fit = computeFit(model, stage.clientWidth, stage.clientHeight);
-  placeMachines(stage, model);
   stage.onpointerdown = e => {
     const el = e.target.closest(".machine");
     if (!el || e.button !== 0) return;
-    const m = model.find(x => x.id === el.dataset.id);
-    S.drag = { id: m.id, sx: e.clientX, sy: e.clientY, orig: { ...m.pos }, pos: { ...m.pos }, el, moved: false };
+    const model = layoutModel(), m = model.find(x => x.id === el.dataset.id);
+    select(m.id);
+    $$(".machine").forEach(x => x.classList.toggle("selected", x === el));
+    S.drag = { id: m.id, sx: e.clientX, sy: e.clientY, orig: { ...m.pos }, pos: { ...m.pos }, el, model, moved: false };
     el.setPointerCapture(e.pointerId);
     el.classList.add("dragging");
   };
   stage.onpointermove = e => {
     const d = S.drag;
     if (!d) return;
-    const dx = (e.clientX - d.sx) / S.fit.scale, dy = (e.clientY - d.sy) / S.fit.scale;
     if (Math.abs(e.clientX - d.sx) + Math.abs(e.clientY - d.sy) > 3) d.moved = true;
-    d.pos = snap(d.id, { x: d.orig.x + dx, y: d.orig.y + dy }, model);
-    const me = model.find(m => m.id === d.id);
-    const b = bbox(me.monitors.map(mo => ({ x: mo.x + d.pos.x, y: mo.y + d.pos.y, w: mo.w, h: mo.h })));
+    if (!d.moved) return;
+    d.pos = snap(d.id, { x: d.orig.x + (e.clientX - d.sx) / S.fit.scale, y: d.orig.y + (e.clientY - d.sy) / S.fit.scale }, d.model);
+    const now = layoutModel(), b = bbox(now.find(m => m.id === d.id).rects);
     d.el.style.left = (b.x * S.fit.scale + S.fit.ox) + "px";
     d.el.style.top = (b.y * S.fit.scale + S.fit.oy) + "px";
+    drawCrossings(now);
   };
   const end = () => {
     const d = S.drag;
@@ -301,172 +325,110 @@ function bindLayout() {
   stage.onpointercancel = end;
 }
 
+function select(id) {
+  S.selected = id;
+  S.message = null;
+  S.forgetArmed = "";
+  $$("[data-port]").forEach(b => b.classList.toggle("selected", b.dataset.port === id));
+  $$(".machine").forEach(b => b.classList.toggle("selected", b.dataset.id === id));
+  renderDisplay();
+}
+
+function setOption(key, button) {
+  const on = !button.classList.contains("on");
+  button.classList.toggle("on", on);
+  act(() => api("POST", "/api/options", { [key]: key === "paused" ? !on : on })).then(r => { if (!r) render(true); });
+}
+
+function bindPanel() {
+  $("#ports").onclick = e => { const b = e.target.closest("[data-port]"); if (b) select(b.dataset.port); };
+  document.addEventListener("click", e => { const b = e.target.closest("[data-opt]"); if (b) setOption(b.dataset.opt, b); });
+  const hints = Object.fromEntries(SWITCHES.flatMap(([, list]) => list.map(([k, label, text]) => [k, [label, text]])));
+  const hint = e => { S.hint = hints[e.target.closest?.("#switches [data-opt]")?.dataset.opt] || null; renderDisplay(); };
+  $("#panel").addEventListener("pointerover", hint);
+  $("#panel").addEventListener("focusin", hint);
+  $("#panel").addEventListener("pointerleave", () => { S.hint = null; renderDisplay(); });
+  $("#reconnect").onclick = () => act(() => api("POST", "/api/reconnect")).then(r => r && toast("Reconnecting…"));
+  $("#forget").onclick = () => {
+    const id = S.selected;
+    if (S.forgetArmed === id) { S.forgetArmed = ""; act(() => api("DELETE", "/api/peers/" + id)); return; }
+    S.forgetArmed = id;
+    toast("Forget removes it from the desk. It comes back if it still has the same key.");
+    setTimeout(() => { S.forgetArmed = ""; renderDisplay(); }, 4000);
+  };
+  $("#setup-open").onclick = () => showSetup(!S.setup);
+  document.addEventListener("keydown", e => { if (e.key === "Escape" && S.setup) showSetup(false); });
+}
+
+function showSetup(on) {
+  S.setup = on;
+  $("#setup").hidden = !on;
+  $("#setup-open").classList.toggle("on", on);
+  $("#setup-open").textContent = on ? "Close setup" : "Setup";
+  if (on) renderSetup(); else { S.draftKey = null; S.showKey = false; }
+}
+
 let resizeT;
-window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => S.view === "layout" && render(true), 120); });
+window.addEventListener("resize", () => { clearTimeout(resizeT); resizeT = setTimeout(() => render(true), 80); });
 
-function peerHTML(p, i) {
-  const status = p.online
-    ? `<span class="chip solid">Conectada</span><span class="mono" data-rtt="${p.id}">${p.rtt < 1 ? "< 1 ms" : p.rtt.toFixed(p.rtt < 10 ? 1 : 0) + " ms"}</span>`
-    : `<span class="chip dim">Desconectada</span><span>visto ${fmtAgo(p.lastSeen)}</span>`;
-  const mons = (p.monitors || []).map(m => `${m.w}×${m.h}`).join(" + ");
-  return `<div class="peer ${p.online ? "" : "off"}" style="--i:${i}">
-    <span class="ico">${svg("machines")}</span>
-    <div style="min-width:0"><div class="pn">${esc(p.name)}${fkey(p.id) ? `<kbd>Ctrl+Alt+${fkey(p.id)}</kbd>` : ""}</div>
-      <div class="pd">${status}<span class="mono">${esc(p.addr || "")}</span>${mons ? `<span>${mons}</span>` : ""}</div></div>
-    <button class="btn sm ghost danger" data-forget="${p.id}">${svg("trash")}Esquecer</button>
-  </div>`;
-}
+const state = (label, on, yes, no, title) => `<div class="fact" title="${esc(title)}"><span>${label}</span><b class="${on ? "ok" : ""}">${on ? yes : no}</b></div>`;
 
-function machinesHTML() {
-  const st = S.st;
-  const wrong = st.sightings.filter(s => s.wrongKey);
-  const failures = Object.entries(st.failures || {});
-  return `
-    <div class="page-head"><div><h1>Máquinas</h1>
-      <div class="sub">Máquinas na mesma rede e com a mesma chave de segurança se encontram e conectam sozinhas sempre que ligam.</div></div></div>
-    <div class="sections">
-      <div class="section" style="--i:0">
-        <h3>${svg("monitor")}Esta máquina</h3>
-        <div class="desc">O nome aparece no layout e nas outras máquinas.</div>
-        <div class="add-row"><input class="input" id="name" maxlength="32" value="${esc(st.self.name)}" spellcheck="false"><button class="btn" id="save-name">Salvar</button></div>
-        <div class="manual">${st.self.ips.map(ip => `<span class="chip mono">${esc(ip)}</span>`).join("")}<span class="chip">${st.self.monitors.length} tela${st.self.monitors.length > 1 ? "s" : ""}</span></div>
-      </div>
-      <div class="section" style="--i:1">
-        <h3>${svg("machines")}Conhecidas</h3>
-        <div class="desc">Esquecer remove a máquina do layout. Ela volta se ainda tiver a mesma chave.</div>
-        ${st.peers.length ? `<div class="peers">${st.peers.map(peerHTML).join("")}</div>` :
-          `<div class="empty"><canvas id="empty-cv"></canvas><h3>Procurando outras máquinas…</h3><p>Abra o Nemesis na outra máquina, escolha <b>Já tenho uma chave</b> e digite a mesma chave de segurança desta.</p></div>`}
-        ${wrong.map(s => `<div class="warn-line">${svg("alert")}<div><b>${esc(s.name || s.addr)}</b> <span class="mono">${esc(s.addr)}</span> está com outra chave de segurança. Use a mesma chave nas duas.</div></div>`).join("")}
-      </div>
-      <div class="section" style="--i:2">
-        <h3>${svg("wifi")}Conectar pelo IP</h3>
-        <div class="desc">Use quando as máquinas não se acham sozinhas, por exemplo com uma no cabo e outra no Wi-Fi em redes separadas.</div>
-        <div class="add-row"><input class="input mono" id="addr" placeholder="192.168.0.12" spellcheck="false"><button class="btn" id="add-addr">${svg("plus")}Adicionar</button></div>
-        ${st.manual.length ? `<div class="manual">${st.manual.map(a => `<span class="chip mono">${esc(a)}<button data-unmanual="${esc(a)}" title="Remover">${svg("x")}</button></span>`).join("")}</div>` : ""}
-        ${failures.map(([a, why]) => `<div class="warn-line">${svg("alert")}<div><span class="mono">${esc(a)}</span>: ${esc(why)}.</div></div>`).join("")}
-      </div>
-    </div>`;
-}
-
-function bindMachines() {
-  const cv = $("#empty-cv");
-  if (cv) Twins.attach(cv, { line: 1, speed: 0.7 });
-  $("#save-name").onclick = () => act(() => api("POST", "/api/name", { name: $("#name").value })).then(r => r && toast("Nome salvo"));
-  $("#name").onkeydown = e => { if (e.key === "Enter") $("#save-name").click(); };
-  const add = () => act(() => api("POST", "/api/manual", { addr: $("#addr").value })).then(r => r && toast("Endereço adicionado. Conectando…"));
-  $("#add-addr").onclick = add;
-  $("#addr").onkeydown = e => { if (e.key === "Enter") add(); };
-  $$("[data-unmanual]").forEach(b => b.onclick = () => act(() => api("DELETE", "/api/manual?addr=" + encodeURIComponent(b.dataset.unmanual))));
-  $$("[data-forget]").forEach(b => b.onclick = () => {
-    if (b.dataset.armed) return act(() => api("DELETE", "/api/peers/" + b.dataset.forget));
-    b.dataset.armed = "1";
-    b.innerHTML = `${svg("trash")}Confirmar`;
-    setTimeout(() => { if (b.isConnected) { delete b.dataset.armed; b.innerHTML = `${svg("trash")}Esquecer`; } }, 3000);
-  });
-}
-
-function toggleRow(key, label, desc, on) {
-  return `<div class="setting-row"><div><div class="sl">${label}</div><div class="sd">${desc}</div></div><button class="switch ${on ? "on" : ""}" data-opt="${key}"></button></div>`;
-}
-
-function settingsHTML() {
+function renderSetup() {
   const st = S.st, o = st.options;
-  const key = S.draftKey ?? st.key;
-  return `
-    <div class="page-head"><div><h1>Ajustes</h1><div class="sub">Os ajustes valem para esta máquina. A chave e o layout precisam ser iguais em todas.</div></div></div>
-    <div class="sections">
-      <div class="section" style="--i:0">
-        <h3>${svg("key")}Chave de segurança</h3>
-        <div class="desc">Tudo que passa pela rede, mouse, teclado e área de transferência, é criptografado com esta chave. Digite a mesma chave em todas as máquinas.</div>
-        <div class="key-row">
-          <input class="input key" id="key" type="${S.showKey ? "text" : "password"}" value="${esc(key)}" spellcheck="false" autocomplete="off">
-          <button class="btn icon" id="key-eye" title="${S.showKey ? "Ocultar" : "Mostrar"}">${svg(S.showKey ? "eyeOff" : "eye")}</button>
-          <button class="btn icon" id="key-copy" title="Copiar">${svg("copy")}</button>
-          <button class="btn" id="key-new">${svg("refresh")}Gerar nova</button>
-          <button class="btn primary" id="key-save" ${S.draftKey === null ? "disabled" : ""}>Salvar</button>
-        </div>
-        <div class="fp">Impressão digital <b>${esc(st.fingerprint)}</b><span>deve aparecer igual nas outras máquinas</span></div>
-      </div>
-      <div class="section" style="--i:1">
-        <h3>${svg("cursor")}Mouse e teclado</h3>
-        <div class="desc">Como a troca entre máquinas se comporta.</div>
-        ${toggleRow("paused", "Pausar a troca entre máquinas", "O mouse fica só nesta máquina até você retomar. Atalho: Ctrl+Alt+P.", o.paused)}
-        ${toggleRow("hideCursor", "Esconder o cursor desta máquina quando ele estiver em outra", "Vale para os dois lados: some quando você leva o mouse daqui para outra máquina e quando volta de uma máquina que estava controlando esta. Reaparece quando o mouse volta ou quando alguém mexe no mouse ou teclado desta.", o.hideCursor)}
-        ${toggleRow("switchWhileDragging", "Trocar de máquina com um botão do mouse pressionado", "Desligado, arrastar uma janela até a borda não leva o mouse para a outra máquina.", o.switchWhileDragging)}
-        ${toggleRow("hotkeys", "Atalhos de teclado", "Ctrl+Alt+F1 a F4, Ctrl+Alt+L, Ctrl+Alt+P e Ctrl+Alt+R.", o.hotkeys)}
-        ${toggleRow("keepAwake", "Manter as outras máquinas acordadas", "Enquanto você usa esta, as outras não entram em descanso de tela nem suspensão.", o.keepAwake)}
-      </div>
-      <div class="section" style="--i:2">
-        <h3>${svg("clipboard")}Área de transferência</h3>
-        <div class="desc">Arquivos copiados chegam quando o mouse entra na outra máquina e ficam prontos para colar, numa pasta temporária.</div>
-        ${toggleRow("clipboard", "Compartilhar texto e imagens", "O que você copia numa máquina pode ser colado nas outras.", o.clipboard)}
-        ${toggleRow("files", "Transferir arquivos e pastas copiados", "Copie no Explorador, leve o mouse para a outra máquina e cole.", o.files)}
-        <div class="setting-row"><div><div class="sl">Limite por cópia</div><div class="sd">Cópias maiores que isso não são transferidas.</div></div>
-          <div class="row"><input class="input num" id="limit" type="number" min="1" max="65536" value="${o.fileLimitMB}"><span class="muted">MB</span></div></div>
-      </div>
-      <div class="section" style="--i:3">
-        <h3>${svg("volume")}Som</h3>
-        <div class="desc">Para usar as duas máquinas como se fossem uma, deixe o som de todas sair por esta.</div>
-        ${toggleRow("pullAudio", "Tocar o som das outras máquinas sempre nesta", "Esta máquina toca o som das outras o tempo todo, independente de onde o mouse está, e elas ficam mudas. Ligue só na máquina principal, onde você fica; deixe desligado nas outras.", o.pullAudio)}
-      </div>
-      <div class="section" style="--i:4">
-        <h3>${svg("shield")}Sistema</h3>
-        <div class="desc">O Nemesis roda como administrador para conseguir controlar janelas abertas como administrador, como o Gerenciador de Tarefas.</div>
-        ${toggleRow("autostart", "Iniciar com o Windows", "Abre como administrador ao entrar no Windows, sem pedir confirmação, e conecta sozinho.", o.autostart)}
-        ${toggleRow("remoteUAC", "Aceitar avisos de administrador (UAC) daqui", "Reserva para quando o controle seguro abaixo estiver inativo: move os avisos de Controle de Conta de Usuário para a tela normal. Reduz um pouco a proteção do UAC aqui.", o.remoteUAC)}
-        <div class="setting-row"><div><div class="sl">Permissão de administrador</div><div class="sd">Sem ela o Windows bloqueia o mouse e o teclado em janelas abertas como administrador.</div></div>
-          <span class="chip ${st.admin ? "solid" : ""}">${st.admin ? "Ativa" : "Ausente"}</span></div>
-        <div class="setting-row"><div><div class="sl">Controle seguro</div><div class="sd">Um ajudante do sistema leva o mouse e o teclado das outras máquinas até a tela de bloqueio, os avisos do UAC e as janelas de administrador desta.</div></div>
-          <span class="chip ${st.secureInput ? "solid" : ""}">${st.secureInput ? "Ativo" : "Inativo"}</span></div>
-        <div class="setting-row"><div><div class="sl">Tarefa de inicialização</div><div class="sd">Aponta para o executável abaixo. Se mover o arquivo, abra o Nemesis uma vez no novo lugar.</div><div class="path">${esc(st.exe)}</div></div>
-          <span class="chip ${st.autostartActive ? "solid" : ""}">${st.autostartActive ? "Registrada" : "Não registrada"}</span></div>
-      </div>
-      <div class="section" style="--i:5">
-        <h3>${svg("keyboard")}Atalhos</h3>
-        <div class="desc">Funcionam em qualquer máquina, inclusive com o mouse em outra.</div>
-        <div class="keys">
-          <div><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>F1</kbd>…<kbd>F4</kbd></div><span>Vai direto para a máquina, da esquerda para a direita no layout</span>
-          <div><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>L</kbd></div><span>Bloqueia todas as máquinas</span>
-          <div><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>P</kbd></div><span>Pausa ou retoma a troca entre máquinas</span>
-          <div><kbd>Ctrl</kbd> <kbd>Alt</kbd> <kbd>R</kbd></div><span>Reconecta tudo</span>
-        </div>
-      </div>
-    </div>`;
+  $("#setup").innerHTML = `
+    <section>
+      <h2>Key</h2>
+      <p>Encrypts everything between the machines. Type the same one on all of them.</p>
+      <input class="input key" id="key" aria-label="Key" type="${S.showKey ? "text" : "password"}" value="${esc(S.draftKey ?? st.key)}" spellcheck="false" autocomplete="off">
+      <div class="row"><button class="btn" id="key-eye">${S.showKey ? "Hide" : "Show"}</button><button class="btn" id="key-copy">Copy</button><button class="btn" id="key-new">New key</button><button class="btn primary" id="key-save" ${S.draftKey === null ? "disabled" : ""}>Save</button></div>
+      <div class="fact"><span>Fingerprint, equal on every machine</span><b class="px">${esc(st.fingerprint)}</b></div>
+    </section>
+    <section>
+      <h2>This machine</h2>
+      <div class="row"><input class="input" id="name" aria-label="Name of this machine" maxlength="32" value="${esc(st.self.name)}" spellcheck="false"><button class="btn" id="save-name">Rename</button></div>
+      <h2>Connect by address</h2>
+      <p>For machines that do not find each other, such as one on cable and one on another Wi-Fi network.</p>
+      <div class="row"><input class="input" id="addr" aria-label="Address" placeholder="192.168.0.12" spellcheck="false"><button class="btn" id="add-addr">Add</button></div>
+      ${st.manual.map(a => `<div class="fact"><span>${esc(a)}</span><button class="link" data-unmanual="${esc(a)}">Remove</button></div>`).join("")}
+      <h2>Largest file copy</h2>
+      <div class="row"><input class="input num" id="limit" aria-label="Largest file copy in MB" type="number" min="1" max="65536" value="${o.fileLimitMB}"><span>MB</span></div>
+    </section>
+    <section>
+      <h2>Windows</h2>
+      ${rocker("autostart", "Start with Windows", o.autostart)}
+      ${rocker("remoteUAC", "Answer administrator prompts from another machine", o.remoteUAC)}
+      <p>The second one is a fallback for when secure control is off. It takes the prompts out of the protected desktop, which weakens them a little.</p>
+      ${state("Administrator", st.admin, "Yes", "No", "Without it Windows blocks the mouse and keyboard inside elevated windows.")}
+      ${state("Secure control", st.secureInput, "On", "Off", "Reaches the lock screen, administrator prompts and elevated windows of this machine.")}
+      ${state("Startup task", st.autostartActive, "Registered", "Missing", "Points to the program below. If you move the file, open it once in the new place.")}
+      <p class="path">${esc(st.exe)}</p>
+    </section>`;
+  bindSetup();
 }
 
-function bindSettings() {
+function bindSetup() {
   const keyIn = $("#key");
   keyIn.oninput = () => { S.draftKey = keyIn.value; $("#key-save").disabled = false; };
   keyIn.onkeydown = e => { if (e.key === "Enter") $("#key-save").click(); };
-  $("#key-eye").onclick = () => { S.draftKey = keyIn.value === S.st.key ? S.draftKey : keyIn.value; S.showKey = !S.showKey; render(true); };
-  $("#key-copy").onclick = () => navigator.clipboard.writeText(keyIn.value).then(() => toast("Chave copiada"));
+  $("#key-eye").onclick = () => { S.showKey = !S.showKey; renderSetup(); };
+  $("#key-copy").onclick = () => navigator.clipboard.writeText(keyIn.value).then(() => toast("Key copied"));
   $("#key-new").onclick = async () => {
     const r = await act(() => api("GET", "/api/key/new"));
     if (!r) return;
-    S.draftKey = r.key; S.showKey = true; render(true);
-    toast("Nova chave gerada. Salve e digite a mesma na outra máquina.");
+    S.draftKey = r.key; S.showKey = true; renderSetup();
+    toast("New key ready. Save it and type it on the other machine.");
   };
   $("#key-save").onclick = async () => {
     const r = await act(() => api("POST", "/api/key", { key: keyIn.value }));
-    if (r) { S.draftKey = null; render(true); toast("Chave salva. Reconectando…"); }
+    if (r) { S.draftKey = null; renderSetup(); toast("Key saved. Reconnecting…"); }
   };
-  $$("[data-opt]").forEach(b => b.onclick = () => {
-    const k = b.dataset.opt;
-    b.classList.toggle("on");
-    act(() => api("POST", "/api/options", { [k]: b.classList.contains("on") })).then(r => { if (!r) render(true); });
-  });
+  $("#save-name").onclick = () => act(() => api("POST", "/api/name", { name: $("#name").value })).then(r => r && toast("Name saved"));
+  $("#name").onkeydown = e => { if (e.key === "Enter") $("#save-name").click(); };
+  const add = () => act(() => api("POST", "/api/manual", { addr: $("#addr").value })).then(r => r && toast("Address added. Connecting…"));
+  $("#add-addr").onclick = add;
+  $("#addr").onkeydown = e => { if (e.key === "Enter") add(); };
+  $$("[data-unmanual]").forEach(b => b.onclick = () => act(() => api("DELETE", "/api/manual?addr=" + encodeURIComponent(b.dataset.unmanual))));
   $("#limit").onchange = e => act(() => api("POST", "/api/options", { fileLimitMB: +e.target.value || 1 }));
-}
-
-function segHTML(name, options, value) {
-  return `<div class="seg" data-seg="${name}"><span class="pill"></span>${options.map(([v, l]) => `<button data-v="${v}" class="${v === value ? "on" : ""}">${esc(l)}</button>`).join("")}</div>`;
-}
-
-function placePills(root) {
-  requestAnimationFrame(() => $$(".seg", root).forEach(seg => {
-    const on = $("button.on", seg), pill = $(".pill", seg);
-    if (on && pill) { pill.style.left = on.offsetLeft + "px"; pill.style.width = on.offsetWidth + "px"; }
-  }));
 }
 
 let onboardKey = "";
@@ -474,52 +436,48 @@ function showOnboarding() {
   if ($("#onboard")) return;
   const ob = document.createElement("div");
   ob.id = "onboard";
-  ob.innerHTML = `<canvas class="ob-cv"></canvas>
-    <div class="ob-card">
-      <div class="ob-brand"><canvas class="ob-logo"></canvas><span class="pixel">NEMESIS</span></div>
-      <h1>Um teclado, um mouse, todas as máquinas.</h1>
-      <p class="muted">Dê um nome a esta máquina e escolha a chave de segurança. Todas as máquinas precisam da mesma chave.</p>
+  ob.innerHTML = `<div class="ob-device">
+      <div class="ob-view"><canvas class="ob-cv"></canvas></div>
       <div class="ob-form">
-        <label class="field"><span>Nome desta máquina</span><input class="input ob-name" id="ob-name" maxlength="32" spellcheck="false" value="${esc(S.st.self.name)}"></label>
-        ${segHTML("ob-mode", [["new", "Primeira máquina"], ["join", "Já tenho uma chave"]], "new")}
-        <label class="field"><span id="ob-key-label">Chave de segurança gerada</span>
-          <div class="key-row"><input class="input key ob-key" id="ob-key" spellcheck="false" autocomplete="off" readonly><button class="btn icon lg" id="ob-copy" title="Copiar">${svg("copy")}</button></div></label>
-        <div class="hint" id="ob-hint">Anote ou copie: você vai digitar esta chave na outra máquina.</div>
+        <h1>One keyboard and mouse for every machine</h1>
+        <label for="ob-name">Name of this machine</label>
+        <input class="input" id="ob-name" maxlength="32" spellcheck="false" value="${esc(S.st.self.name)}">
+        <div class="ob-mode" id="ob-mode"><button data-v="new" class="on">First machine</button><button data-v="join">I already have a key</button></div>
+        <label for="ob-key" id="ob-key-label"></label>
+        <div class="row"><input class="input key" id="ob-key" spellcheck="false" autocomplete="off" readonly><button class="btn" id="ob-copy">Copy</button></div>
+        <p id="ob-hint"></p>
+        <button class="btn primary" id="ob-go">Connect</button>
       </div>
-      <button class="btn primary lg ob-go" id="ob-go">Conectar ${svg("chevron")}</button>
     </div>`;
   document.body.appendChild(ob);
   Twins.attach($(".ob-cv", ob), { line: 1, speed: 0.5 });
-  Twins.attach($(".ob-logo", ob), { line: 1.1 });
-  placePills(ob);
   const keyIn = $("#ob-key", ob);
   const setMode = async mode => {
     if (mode === "new") {
       if (!onboardKey) { const r = await act(() => api("GET", "/api/key/new")); onboardKey = r ? r.key : ""; }
       keyIn.value = onboardKey; keyIn.readOnly = true;
-      $("#ob-key-label", ob).textContent = "Chave de segurança gerada";
-      $("#ob-hint", ob).textContent = "Anote ou copie: você vai digitar esta chave na outra máquina.";
+      $("#ob-key-label", ob).textContent = "Key";
+      $("#ob-hint", ob).textContent = "Copy it or write it down: the other machine asks for it.";
       $("#ob-copy", ob).style.display = "";
     } else {
       keyIn.value = ""; keyIn.readOnly = false; keyIn.focus();
-      $("#ob-key-label", ob).textContent = "Chave de segurança da outra máquina";
-      $("#ob-hint", ob).textContent = "Está em Ajustes → Chave de segurança na máquina que já usa o Nemesis.";
+      $("#ob-key-label", ob).textContent = "Key of the other machine";
+      $("#ob-hint", ob).textContent = "It is in Setup, under Key, on the machine that already runs Nemesis.";
       $("#ob-copy", ob).style.display = "none";
     }
   };
-  $("[data-seg=ob-mode]", ob).onclick = e => {
+  $("#ob-mode", ob).onclick = e => {
     const b = e.target.closest("button"); if (!b) return;
-    $$("[data-seg=ob-mode] button", ob).forEach(x => x.classList.toggle("on", x === b));
-    placePills(ob);
+    $$("#ob-mode button", ob).forEach(x => x.classList.toggle("on", x === b));
     setMode(b.dataset.v);
   };
-  $("#ob-copy", ob).onclick = () => navigator.clipboard.writeText(keyIn.value).then(() => toast("Chave copiada"));
+  $("#ob-copy", ob).onclick = () => navigator.clipboard.writeText(keyIn.value).then(() => toast("Key copied"));
   const submit = async () => {
     const goBtn = $("#ob-go", ob);
     goBtn.disabled = true;
     const r = await act(() => api("POST", "/api/onboard", { name: $("#ob-name", ob).value, key: keyIn.value }));
     goBtn.disabled = false;
-    if (r) toast("Pronto. Procurando as outras máquinas…");
+    if (r) toast("Ready. Looking for the other machines…");
   };
   $("#ob-go", ob).onclick = submit;
   keyIn.onkeydown = e => { if (e.key === "Enter") submit(); };
@@ -530,7 +488,7 @@ function hideOnboarding() {
   const ob = $("#onboard");
   if (!ob || ob.classList.contains("out")) return;
   ob.classList.add("out");
-  setTimeout(() => ob.remove(), 600);
+  setTimeout(() => ob.remove(), 200);
 }
 
 function connectEvents() {
@@ -544,7 +502,7 @@ function connectEvents() {
     if (!$(".offline-bar")) {
       const bar = document.createElement("div");
       bar.className = "offline-bar";
-      bar.textContent = "O Nemesis não está respondendo. Abra-o de novo pelo ícone da bandeja.";
+      bar.textContent = "Nemesis is not answering. Open it again from the tray icon.";
       document.body.appendChild(bar);
     }
   };
@@ -553,6 +511,10 @@ function connectEvents() {
 (async () => {
   try {
     S.st = await api("GET", "/api/state");
+    S.selected = S.st.self.id;
+    Twins.attach($("#logo"), { line: 1.1 });
+    bindDesk();
+    bindPanel();
     render(true);
   } catch (e) {
     toast(e.message, "error", 10000);

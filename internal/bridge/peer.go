@@ -56,8 +56,8 @@ const (
 )
 
 var (
-	errWrongKey = errors.New("chave de segurança diferente")
-	errSelf     = errors.New("conexão com a própria máquina")
+	errWrongKey = errors.New("different key")
+	errSelf     = errors.New("connection to this same machine")
 )
 
 type Hello struct {
@@ -113,7 +113,7 @@ func handshake(conn net.Conn, dialer bool, master []byte, selfID string, hello H
 	defer conn.SetDeadline(time.Time{})
 	idBytes, err := hex.DecodeString(selfID)
 	if err != nil || len(idBytes) != 16 {
-		return Hello{}, nil, nil, fmt.Errorf("id inválido")
+		return Hello{}, nil, nil, fmt.Errorf("invalid id")
 	}
 	salt := make([]byte, 32)
 	rand.Read(salt)
